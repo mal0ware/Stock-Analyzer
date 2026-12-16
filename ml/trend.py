@@ -31,6 +31,9 @@ MODEL_DIR = Path(__file__).parent / "models"
 MODEL_PATH = MODEL_DIR / "trend_classifier.pkl"
 METRICS_PATH = MODEL_DIR / "metrics.json"
 
+# The label looks this many trading days ahead (forward 10-day return).
+HORIZON_DAYS = 10
+
 LABELS = ["strong_downtrend", "downtrend", "sideways", "uptrend", "strong_uptrend"]
 
 FEATURE_COLS = [
@@ -59,6 +62,23 @@ def _label_trend(future_return: float) -> int:
         return 2  # sideways
 
 
+def build_labelled_frame(ohlcv: pd.DataFrame, horizon: int = HORIZON_DAYS) -> pd.DataFrame:
+    """Compute features and the forward-return label for one symbol.
+
+    ``ohlcv`` has lowercase ``open/high/low/close/volume`` columns in time
+    order. The result keeps the input index and adds the feature columns,
+    ``future_return`` (percent return over the next ``horizon`` bars) and
+    ``label``. Rows whose label would need bars past the end are dropped.
+    Shared by training and by the walk-forward evaluation in
+    ``ml.evaluate`` so both see identical features and labels.
+    """
+    df = compute_features(ohlcv)
+    df["future_return"] = df["close"].shift(-horizon) / df["close"] * 100 - 100
+    df = df.dropna()
+    df["label"] = df["future_return"].apply(_label_trend).astype(int)
+    return df
+
+
 def prepare_training_data(symbols: list[str], period: str = "2y") -> tuple[pd.DataFrame, pd.Series]:
     """
     Build training dataset from historical data for multiple symbols.
@@ -80,17 +100,13 @@ def prepare_training_data(symbols: list[str], period: str = "2y") -> tuple[pd.Da
                 "Open": "open", "High": "high", "Low": "low",
                 "Close": "close", "Volume": "volume",
             })
-            df = compute_features(df)
-
-            # Forward 10-day return as the label target
-            df["future_return"] = df["close"].shift(-10) / df["close"] * 100 - 100
-            df = df.dropna()
+            df = build_labelled_frame(df)
 
             if df.empty:
                 continue
 
             X = df[FEATURE_COLS]
-            y = df["future_return"].apply(_label_trend)
+            y = df["label"]
             all_X.append(X)
             all_y.append(y)
         except Exception:
