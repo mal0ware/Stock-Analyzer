@@ -107,11 +107,13 @@ The classifier uses second-order (Newton) optimization with softmax cross-entrop
 
 ### Training results
 
-Measured 2026-12-16 with `python -m ml.evaluate`, a walk-forward evaluation: each fold trains on the past and tests on the dates that follow, with nothing shuffled (details in `ml/TRAINING.md`). The README used to quote 37.9% from shuffled 5-fold cross-validation. That figure was dropped because shuffling lets each fold train on rows whose 10-day labels overlap the rows it is tested on, which leaks the future into training.
+Measured 2026-12-16 with `python -m ml.evaluate`, a walk-forward evaluation: each fold trains on the past and tests on the dates that follow, with nothing shuffled (details in `ml/TRAINING.md`). The README used to quote 37.9%, measured on real market data with shuffled 5-fold cross-validation. That figure was dropped because shuffling lets each fold train on rows whose 10-day labels overlap the rows it is tested on, which can leak the future into training. This page has no real-data accuracy figure until the walk-forward run on a frozen price snapshot is done.
 
 Real-data numbers are pending. The repo has no offline copy of the market data the committed model was trained on, and this run had no network access. The table comes from the committed synthetic fixture (`ml/data/fixtures/synthetic_ohlcv.csv`: 4 made-up tickers, a seeded random walk with volatility clustering, 2,004 labelled rows). It checks that the harness runs and says nothing about real stocks.
 
 Setup: expanding window, 5 folds, a 10-trading-day gap between training and test data, 1,632 test rows in total. Each fold retrains the model with the committed hyperparameters (`n_estimators=300, max_depth=8, learning_rate=0.2`) and balanced class weights.
+
+Results on synthetic data (not market prices):
 
 | Predictor | Accuracy | 95% interval (block bootstrap) | Balanced accuracy | Macro F1 |
 |-----------|---------:|-------------------------------:|------------------:|---------:|
@@ -121,9 +123,9 @@ Setup: expanding window, 5 folds, a 10-trading-day gap between training and test
 | Baseline: persistence | 30.0% | 26.5% to 33.1% | 22.3% | 22.4% |
 | Baseline: stratified random | 29.6% | 27.3% to 32.1% | 19.5% | 19.3% |
 
-Model and rule-based figures are rounded down and baseline figures up, to 0.1 point. The interval is a moving-block bootstrap over test dates (blocks of 10 dates), because neighbouring 10-day labels overlap. Per-fold results and class counts are in `ml/reports/walk_forward_synthetic_fixture.json`.
+Model and rule-based figures are rounded down and baseline figures up, to 0.1 point; the difference intervals below are rounded down. The 40.2% for the majority baseline reflects the fixture's class mix (656 of the 1,632 test rows are `sideways`), not how often real stocks move sideways. The interval is a moving-block bootstrap over test dates (blocks of 10 dates), because neighbouring 10-day labels overlap. Per-fold results and class counts are in `ml/reports/walk_forward_synthetic_fixture.json`.
 
-On this data the model does not beat the baselines. Always predicting `sideways` is more accurate (40.2% against 30.9%). On balanced accuracy the model sits at chance level for five classes (19.5% against 20%) and below persistence (22.3%). Its lead over persistence and stratified random guessing in plain accuracy is within noise, since the bootstrap interval for the difference includes zero. It beats the rule-based fallback on plain accuracy only. Nothing in a random walk should be predictable, so this is the expected result; how the model does on real prices is still an open question.
+On this data the model does not beat the baselines. Always predicting `sideways` is more accurate (40.2% against 30.9%). On balanced accuracy the model sits at chance level for five classes (19.5% against 20%) and below persistence (22.3%). The block-bootstrap 95% intervals for model accuracy minus each baseline, in percentage points, are -12.4 to -5.6 against majority class (clearly worse), -3.1 to +5.2 against persistence and -2.3 to +4.9 against stratified random (both include zero), and +4.2 to +13.0 against the rule-based fallback. So it beats the rule-based fallback on plain accuracy, but not on balanced accuracy. Nothing in a random walk should be predictable, so this is the expected result; how the model does on real prices is still an open question.
 
 `ml/models/metrics.json` still records the committed model's in-sample accuracy (100%, the ensemble memorizes its training set) and the shuffled-split figures used for hyperparameter selection. Neither measures predictive power.
 

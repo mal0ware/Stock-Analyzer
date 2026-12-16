@@ -69,7 +69,7 @@ fields are simply omitted; training still succeeds.
 
 All commands are run from the repository root.
 
-### Full training (default — matches the README numbers)
+### Full training (default, produces the committed model)
 
 5-fold stratified cross-validation over the 27-combination hyperparameter grid
 (`n_estimators ∈ {100, 200, 300}` × `max_depth ∈ {4, 6, 8}` ×
