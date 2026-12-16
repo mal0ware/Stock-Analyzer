@@ -103,22 +103,31 @@ The classifier uses second-order (Newton) optimization with softmax cross-entrop
 
 3. For K classes, each boosting iteration fits K trees to the gradients (`g = p - y`) and hessians (`h = p(1-p)`) of the cross-entropy loss, then updates the predictions with a learning rate.
 
-4. Training uses stratified 5-fold cross-validation, a hyperparameter grid search (27 combinations), class-weight balancing, and both gain-based and permutation-based feature importance analysis.
+4. Training uses stratified 5-fold cross-validation (only to pick hyperparameters), a hyperparameter grid search (27 combinations), class-weight balancing, and both gain-based and permutation-based feature importance analysis.
 
 ### Training results
 
-The committed model (`ml/models/trend_classifier.pkl`, retrained 2026-07-19) comes from the full documented pipeline: 11,050 samples from 25 large-cap stocks (2 years of daily data), stratified 5-fold CV over the 27-combination grid, and the best combination (`n_estimators=300, max_depth=8, learning_rate=0.2`) retrained on the full dataset. All numbers below come from `ml/models/metrics.json`.
+Measured 2026-12-16 with `python -m ml.evaluate`, a walk-forward evaluation: each fold trains on the past and tests on the dates that follow, with nothing shuffled (details in `ml/TRAINING.md`). The README used to quote 37.9% from shuffled 5-fold cross-validation. That figure was dropped because shuffling lets each fold train on rows whose 10-day labels overlap the rows it is tested on, which leaks the future into training.
 
-| Metric | Score | What it means |
-|--------|-------|---------------|
-| Cross-validated accuracy | **37.9%** | Best mean out-of-fold accuracy over 5 folds. This is the honest estimate of predictive power. Random guessing is 20% (majority class 22.6%), so the signal is real but modest: 10-day trend direction is mostly noise. |
-| sklearn hold-out accuracy | 39.3% | `HistGradientBoosting` on the same data and split. The from-scratch implementation tracks the reference library. |
-| In-sample training accuracy | 100.0% | At 300 trees × depth 8 the ensemble memorizes its training set. It is listed for transparency only and says nothing about predictive power. |
-| Classes | 5 | strong_downtrend, downtrend, sideways, uptrend, strong_uptrend |
+Real-data numbers are pending. The repo has no offline copy of the market data the committed model was trained on, and this run had no network access. The table comes from the committed synthetic fixture (`ml/data/fixtures/synthetic_ohlcv.csv`: 4 made-up tickers, a seeded random walk with volatility clustering, 2,004 labelled rows). It checks that the harness runs and says nothing about real stocks.
 
-By permutation importance, the top features are 20-day volatility, Bollinger width, and the 10/50 MA crossover.
+Setup: expanding window, 5 folds, a 10-trading-day gap between training and test data, 1,632 test rows in total. Each fold retrains the model with the committed hyperparameters (`n_estimators=300, max_depth=8, learning_rate=0.2`) and balanced class weights.
 
-For any real predictive claim, these numbers would be replaced by the planned walk-forward evaluation (train strictly on the past, score strictly on the future; see `docs/REVAMP_PLAN.md`).
+| Predictor | Accuracy | 95% interval (block bootstrap) | Balanced accuracy | Macro F1 |
+|-----------|---------:|-------------------------------:|------------------:|---------:|
+| Gradient boosting (retrained each fold) | 30.9% | 27.8% to 34.0% | 19.5% | 19.0% |
+| Rule-based fallback | 22.4% | 19.2% to 25.3% | 20.5% | 19.0% |
+| Baseline: majority class | 40.2% | 36.0% to 43.5% | 20.0% | 11.5% |
+| Baseline: persistence | 30.0% | 26.5% to 33.1% | 22.3% | 22.4% |
+| Baseline: stratified random | 29.6% | 27.3% to 32.1% | 19.5% | 19.3% |
+
+Model and rule-based figures are rounded down and baseline figures up, to 0.1 point. The interval is a moving-block bootstrap over test dates (blocks of 10 dates), because neighbouring 10-day labels overlap. Per-fold results and class counts are in `ml/reports/walk_forward_synthetic_fixture.json`.
+
+On this data the model does not beat the baselines. Always predicting `sideways` is more accurate (40.2% against 30.9%). On balanced accuracy the model sits at chance level for five classes (19.5% against 20%) and below persistence (22.3%). Its lead over persistence and stratified random guessing in plain accuracy is within noise, since the bootstrap interval for the difference includes zero. It beats the rule-based fallback on plain accuracy only. Nothing in a random walk should be predictable, so this is the expected result; how the model does on real prices is still an open question.
+
+`ml/models/metrics.json` still records the committed model's in-sample accuracy (100%, the ensemble memorizes its training set) and the shuffled-split figures used for hyperparameter selection. Neither measures predictive power.
+
+By permutation importance (in-sample, from `metrics.json`), the top features are 20-day volatility, Bollinger width, and the 10/50 MA crossover.
 
 ### Other models
 
